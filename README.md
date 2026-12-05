@@ -1,5 +1,9 @@
 # nyc-rideshare-spark
 
+**Why:** raw trip dumps are big, messy and append monthly, so analysts need a table they can trust
+and query cheaply. This project turns 115M raw NYC ride-hail trips into a validated, date-partitioned
+table that a bad month cannot silently corrupt.
+
 [![CI](https://github.com/vaibhav4046/nyc-rideshare-spark/actions/workflows/ci.yml/badge.svg)](https://github.com/vaibhav4046/nyc-rideshare-spark/actions/workflows/ci.yml)
 
 A batch data pipeline in **Scala + Apache Spark 3.5** over the public
@@ -70,7 +74,7 @@ Median speed-up: **21.5x**. The join operator is read from the executed plan aft
 the table shows what Spark actually did. Spark would often auto-broadcast a table this small; the
 explicit hint makes the pipeline independent of `autoBroadcastJoinThreshold` and of size estimates.
 
-**2. Partition pruning on the curated table** ([`results/bench_pruning.json`](results/bench_pruning.json))
+**2. Curated partitioned Parquet vs raw scan** ([`results/bench_pruning.json`](results/bench_pruning.json))
 
 Query: trips per company for one week (2023-03-06 to 2023-03-12).
 
@@ -81,6 +85,14 @@ Query: trips per company for one week (2023-03-06 to 2023-03-12).
 
 Median speed-up: **16.3x**. Raw counts (4,653,205) include rows the validation later rejects, so they
 are slightly higher than the curated count (4,650,057).
+
+This is not an isolated partition-pruning measurement. The two sides differ in more than the
+partition layout (see `pruningBench` in [`Bench.scala`](src/main/scala/rideshare/Bench.scala)):
+the raw side reads all 6 monthly files, casts and unions them, derives `pickup_date` from the
+timestamp (so the date filter cannot be pushed down), and maps the licence code to a company name
+per row; the curated side reads 7 date partitions with `company` already computed. The 16.3x is
+the combined effect of pruning plus those format and column differences. A clean pruning test
+would query the same curated data written with and without `partitionBy`.
 
 ## Pipeline
 
